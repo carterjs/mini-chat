@@ -5,9 +5,6 @@
 	let isAuthenticated = $state(false);
 	let loading = $state(true);
 	let room = $state('');
-	let topic = $state('');
-	let messages = $state<Array<{id: string, sender: string, content: string, isSelf: boolean}>>([]);
-	let inputText = $state('');
 
 	onMount(async () => {
 		// Check if user is authenticated
@@ -22,20 +19,6 @@
 			loading = false;
 		}
 	});
-
-	// Placeholder - will connect to WebSocket later
-	function sendMessage() {
-		if (!inputText.trim()) return;
-
-		messages.push({
-			id: crypto.randomUUID(),
-			sender: 'You',
-			content: inputText,
-			isSelf: true
-		});
-
-		inputText = '';
-	}
 </script>
 
 {#if loading}
@@ -48,47 +31,33 @@
 {:else if !isAuthenticated}
 	<AuthScreen />
 {:else}
-	<article class="chat-screen">
-	<header class="header">
-		<div class="container">
-			<h1 class="header__room">{room}</h1>
-			<p class="header__topic">{topic}</p>
-		</div>
-	</header>
+	<article class="name-form-screen">
+		<div class="name-form-screen__wrapper">
+			<h2 class="name-form-screen__heading">Join a room</h2>
+			<p class="name-form-screen__description">
+				Enter a room name to start chatting
+			</p>
 
-	<div class="container">
-		<div id="messages">
-			{#each messages as message (message.id)}
-				<div class="message message--chat">
-					<div class="message__bubbles" class:message__bubbles--self={message.isSelf}>
-						<span class="message__sender" class:message__sender--self={message.isSelf}>
-							{message.sender}
-						</span>
-						<div class="message__bubble">
-							{message.content}
-						</div>
-					</div>
+			<form class="form" onsubmit={(e) => { e.preventDefault(); if (room) window.location.href = `/r/${encodeURIComponent(room)}`; }}>
+				<label for="room" class="form__label">Room name:</label>
+				<div class="form__box">
+					<input
+						type="text"
+						id="room"
+						class="form__input"
+						placeholder="my-room"
+						bind:value={room}
+					/>
+					<button type="submit" class="button button--filled">
+						join
+					</button>
 				</div>
-			{/each}
-		</div>
-	</div>
+			</form>
 
-	<div class="textbox">
-		<div class="container">
-			<span
-				class="textbox__input"
-				contenteditable="true"
-				bind:textContent={inputText}
-				placeholder="message or command"
-				onkeydown={(e) => {
-					if (e.key === 'Enter' && !e.shiftKey) {
-						e.preventDefault();
-						sendMessage();
-					}
-				}}
-			></span>
-			<button class="button textbox__button" onclick={sendMessage}>send</button>
+			<p style="margin-top: 2rem; text-align: center; color: #aaa; font-size: 0.9rem;">
+				Or share a room link like: <br/>
+				<code style="color: #3bbbbb;">{window.location.origin}/r/your-room-name</code>
+			</p>
 		</div>
-	</div>
-</article>
+	</article>
 {/if}

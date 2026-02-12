@@ -78,21 +78,42 @@ export class ChatRoom implements DurableObject {
 			}, session);
 		});
 
-		// Send join event
+		// Get room info and recent messages
+		const room = await this.env.DB.prepare(
+			`SELECT * FROM rooms WHERE name = ?`
+		).bind(this.roomName).first();
+
+		let messages = [];
+		if (room) {
+			const messagesResult = await this.env.DB.prepare(`
+				SELECT m.*, u.display_name as user_name
+				FROM messages m
+				LEFT JOIN users u ON m.user_id = u.id
+				WHERE m.room_id = ?
+				ORDER BY m.created_at DESC
+				LIMIT 50
+			`).bind(room.id).all();
+
+			messages = (messagesResult.results || []).reverse();
+		}
+
+		// Send room info with history
+		server.send(JSON.stringify({
+			type: 'room_info',
+			room: this.roomName,
+			topic: room?.topic,
+			users: Array.from(this.sessions).map(s => ({
+				id: s.userId,
+				name: s.userName
+			})),
+			messages
+		}));
+
+		// Send join event to others
 		this.broadcast({
 			type: 'event',
 			content: `${userName} joined`
 		}, session);
-
-		// Send room info
-		server.send(JSON.stringify({
-			type: 'room_info',
-			room: this.roomName,
-			users: Array.from(this.sessions).map(s => ({
-				id: s.userId,
-				name: s.userName
-			}))
-		}));
 
 		return new Response(null, {
 			status: 101,
@@ -103,12 +124,32 @@ export class ChatRoom implements DurableObject {
 	private async handleMessage(session: Session, data: any) {
 		switch (data.type) {
 			case 'chat':
+				// Get room from database
+				const room = await this.env.DB.prepare(
+					`SELECT id FROM rooms WHERE name = ?`
+				).bind(this.roomName).first();
+
+				if (!room) {
+					session.webSocket.send(JSON.stringify({
+						type: 'error',
+						message: 'Room not found'
+					}));
+					return;
+				}
+
 				// Persist message to D1
 				const messageId = crypto.randomUUID();
+				const timestamp = Math.floor(Date.now() / 1000);
+
 				await this.env.DB.prepare(`
-					INSERT INTO messages (id, room_id, user_id, content)
-					VALUES (?, ?, ?, ?)
-				`).bind(messageId, this.roomName, session.userId, data.content).run();
+					INSERT INTO messages (id, room_id, user_id, content, created_at)
+					VALUES (?, ?, ?, ?, ?)
+				`).bind(messageId, room.id, session.userId, data.content, timestamp).run();
+
+				// Update room timestamp (keep alive)
+				await this.env.DB.prepare(`
+					UPDATE rooms SET updated_at = unixepoch() WHERE id = ?
+				`).bind(room.id).run();
 
 				// Broadcast to all sessions
 				this.broadcast({
@@ -117,7 +158,7 @@ export class ChatRoom implements DurableObject {
 					userId: session.userId,
 					userName: session.userName,
 					content: data.content,
-					timestamp: Date.now()
+					timestamp
 				});
 				break;
 
