@@ -8,7 +8,8 @@ import type {
 	Room,
 	Message,
 	Session,
-	Credential
+	Credential,
+	VerificationCode
 } from './types';
 
 export class D1StorageAdapter implements StorageAdapter {
@@ -298,6 +299,45 @@ export class D1StorageAdapter implements StorageAdapter {
 			.run();
 	}
 
+	// Verification codes
+	async getVerificationCode(phoneHash: string): Promise<VerificationCode | null> {
+		const result = await this.db
+			.prepare('SELECT * FROM verification_codes WHERE phone_hash = ?')
+			.bind(phoneHash)
+			.first();
+		return result ? this.mapVerificationCode(result) : null;
+	}
+
+	async createVerificationCode(
+		code: Omit<VerificationCode, 'createdAt'>
+	): Promise<VerificationCode> {
+		await this.db
+			.prepare(
+				`INSERT OR REPLACE INTO verification_codes
+				(phone_hash, code, expires_at, attempts)
+				VALUES (?, ?, ?, ?)`
+			)
+			.bind(code.phoneHash, code.code, code.expiresAt, code.attempts)
+			.run();
+		return this.getVerificationCode(code.phoneHash) as Promise<VerificationCode>;
+	}
+
+	async deleteVerificationCode(phoneHash: string): Promise<void> {
+		await this.db
+			.prepare('DELETE FROM verification_codes WHERE phone_hash = ?')
+			.bind(phoneHash)
+			.run();
+	}
+
+	async incrementVerificationAttempts(phoneHash: string): Promise<void> {
+		await this.db
+			.prepare(
+				'UPDATE verification_codes SET attempts = attempts + 1 WHERE phone_hash = ?'
+			)
+			.bind(phoneHash)
+			.run();
+	}
+
 	// Cleanup
 	async cleanupExpiredRooms(): Promise<void> {
 		await this.db
@@ -366,6 +406,16 @@ export class D1StorageAdapter implements StorageAdapter {
 			backedUp: Boolean(row.backed_up),
 			createdAt: row.created_at,
 			lastUsedAt: row.last_used_at
+		};
+	}
+
+	private mapVerificationCode(row: any): VerificationCode {
+		return {
+			phoneHash: row.phone_hash,
+			code: row.code,
+			expiresAt: row.expires_at,
+			attempts: row.attempts,
+			createdAt: row.created_at
 		};
 	}
 }

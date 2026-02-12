@@ -1,8 +1,27 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import AuthScreen from '$lib/components/AuthScreen.svelte';
+
+	let isAuthenticated = $state(false);
+	let loading = $state(true);
 	let room = $state('');
 	let topic = $state('');
 	let messages = $state<Array<{id: string, sender: string, content: string, isSelf: boolean}>>([]);
 	let inputText = $state('');
+
+	onMount(async () => {
+		// Check if user is authenticated
+		try {
+			const response = await fetch('/api/auth/user');
+			if (response.ok) {
+				isAuthenticated = true;
+			}
+		} catch (err) {
+			console.error('Auth check failed:', err);
+		} finally {
+			loading = false;
+		}
+	});
 
 	// Placeholder - will connect to WebSocket later
 	function sendMessage() {
@@ -19,7 +38,17 @@
 	}
 </script>
 
-<article class="chat-screen">
+{#if loading}
+	<div class="loading-screen">
+		<div class="loading-screen__wrapper">
+			<div class="loading-screen__spinner"></div>
+			<p class="loading-screen__text">Loading...</p>
+		</div>
+	</div>
+{:else if !isAuthenticated}
+	<AuthScreen />
+{:else}
+	<article class="chat-screen">
 	<header class="header">
 		<div class="container">
 			<h1 class="header__room">{room}</h1>
@@ -62,3 +91,4 @@
 		</div>
 	</div>
 </article>
+{/if}

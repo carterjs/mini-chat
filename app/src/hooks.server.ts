@@ -1,6 +1,7 @@
 import type { Handle } from '@sveltejs/kit';
 import { D1StorageAdapter } from '$lib/server/storage/d1-adapter';
 import type { StorageAdapter } from '$lib/server/storage/types';
+import { verifySessionToken } from '$lib/server/auth/utils';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	// Initialize storage adapter based on environment
@@ -20,6 +21,19 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	// Make storage available to all routes via locals
 	event.locals.storage = storage;
+
+	// Check for session token
+	const sessionToken = event.cookies.get('session');
+	if (sessionToken) {
+		try {
+			const jwtSecret = event.platform?.env?.JWT_SECRET || 'dev-secret-key';
+			const payload = await verifySessionToken(sessionToken, jwtSecret);
+			event.locals.userId = payload.userId;
+		} catch (err) {
+			// Invalid or expired token - clear cookie
+			event.cookies.delete('session', { path: '/' });
+		}
+	}
 
 	return resolve(event);
 };

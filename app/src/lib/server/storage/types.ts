@@ -51,6 +51,14 @@ export interface Credential {
 	lastUsedAt?: number;
 }
 
+export interface VerificationCode {
+	phoneHash: string;
+	code: string;
+	expiresAt: number;
+	attempts: number;
+	createdAt: number;
+}
+
 export interface StorageAdapter {
 	// Users
 	getUser(id: string): Promise<User | null>;
@@ -80,6 +88,12 @@ export interface StorageAdapter {
 	getCredentialsByUser(userId: string): Promise<Credential[]>;
 	createCredential(credential: Omit<Credential, 'createdAt'>): Promise<Credential>;
 	updateCredential(id: string, updates: Partial<Credential>): Promise<void>;
+
+	// Verification codes
+	getVerificationCode(phoneHash: string): Promise<VerificationCode | null>;
+	createVerificationCode(code: Omit<VerificationCode, 'createdAt'>): Promise<VerificationCode>;
+	deleteVerificationCode(phoneHash: string): Promise<void>;
+	incrementVerificationAttempts(phoneHash: string): Promise<void>;
 
 	// Cleanup
 	cleanupExpiredRooms(): Promise<void>;
