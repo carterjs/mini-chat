@@ -1,6 +1,7 @@
 // See https://kit.svelte.dev/docs/types#app
 // for information about these interfaces
 import type { StorageAdapter } from '$lib/server/storage/types';
+import type { PermissionsAdapter } from '$lib/server/permissions/types';
 
 declare global {
 	namespace App {
@@ -11,6 +12,7 @@ declare global {
 
 		interface Locals {
 			storage: StorageAdapter;
+			permissions: PermissionsAdapter;
 			userId?: string;
 		}
 
