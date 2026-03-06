@@ -3,6 +3,10 @@
  * Handles WebSocket connections and real-time messaging for a single room
  */
 
+import { getActiveAgents, shouldTriggerAgent, logWebhookDelivery } from './agents/registry';
+import { sendWebhook } from './agents/webhook';
+import type { WebhookPayload } from './agents/types';
+
 export interface Env {
 	DB: D1Database;
 	CHATROOM: DurableObjectNamespace;
@@ -25,13 +29,25 @@ export class ChatRoom implements DurableObject {
 	}
 
 	async fetch(request: Request): Promise<Response> {
+		const url = new URL(request.url);
+
+		// Handle broadcast endpoint (for HTTP-based message posting)
+		if (url.pathname === '/broadcast' && request.method === 'POST') {
+			const message = await request.json();
+			this.broadcast(message);
+
+			// Trigger webhooks for agents
+			await this.triggerAgentWebhooks(message);
+
+			return new Response('OK', { status: 200 });
+		}
+
 		// Handle WebSocket upgrade
 		if (request.headers.get('Upgrade') !== 'websocket') {
 			return new Response('Expected WebSocket', { status: 426 });
 		}
 
 		// Get user info from URL params
-		const url = new URL(request.url);
 		const userId = url.searchParams.get('userId');
 		const userName = url.searchParams.get('userName');
 
@@ -152,14 +168,18 @@ export class ChatRoom implements DurableObject {
 				`).bind(room.id).run();
 
 				// Broadcast to all sessions
-				this.broadcast({
+				const broadcastMessage = {
 					type: 'chat',
 					id: messageId,
 					userId: session.userId,
 					userName: session.userName,
 					content: data.content,
 					timestamp
-				});
+				};
+				this.broadcast(broadcastMessage);
+
+				// Trigger webhooks for agents
+				await this.triggerAgentWebhooks(broadcastMessage);
 				break;
 
 			case 'ping':
@@ -191,5 +211,89 @@ export class ChatRoom implements DurableObject {
 	async alarm() {
 		// Periodic cleanup or soft expiration check
 		// Can be used to implement auto-expiration for ephemeral rooms
+	}
+
+	private async triggerAgentWebhooks(message: any) {
+		// Only trigger on chat messages
+		if (message.type !== 'chat') {
+			return;
+		}
+
+		try {
+			// Get room ID from database
+			const room = await this.env.DB.prepare('SELECT id FROM rooms WHERE name = ?')
+				.bind(this.roomName)
+				.first<{ id: string }>();
+
+			if (!room) {
+				return;
+			}
+
+			// Get active agents for this room
+			const agents = await getActiveAgents(this.env.DB, room.id);
+
+			if (agents.length === 0) {
+				return;
+			}
+
+			// Filter agents based on trigger config
+			const triggeredAgents = agents.filter((agent) =>
+				shouldTriggerAgent(agent, {
+					content: message.content,
+					userId: message.userId
+				})
+			);
+
+			if (triggeredAgents.length === 0) {
+				return;
+			}
+
+			// Prepare webhook payload
+			const payload: WebhookPayload = {
+				event: 'message.created',
+				roomId: room.id,
+				roomName: this.roomName,
+				message: {
+					id: message.id,
+					content: message.content,
+					userId: message.userId,
+					userName: message.userName,
+					createdAt: message.timestamp
+				},
+				agent: {
+					id: '', // Will be set per agent
+					userId: '' // Will be set per agent
+				}
+			};
+
+			// Send webhooks in parallel
+			const webhookPromises = triggeredAgents.map(async (agent) => {
+				const agentPayload = {
+					...payload,
+					agent: {
+						id: agent.id,
+						userId: agent.userId
+					}
+				};
+
+				const result = await sendWebhook(agent, agentPayload, { timeout: 5000 });
+
+				// Log webhook delivery
+				await logWebhookDelivery(this.env.DB, {
+					roomAgentId: agent.id,
+					messageId: message.id,
+					statusCode: result.statusCode,
+					responseTimeMs: result.responseTimeMs,
+					error: result.error
+				});
+
+				return result;
+			});
+
+			await Promise.allSettled(webhookPromises);
+		} catch (err) {
+			console.error('Error triggering agent webhooks:', err);
+			// Don't fail the message delivery if webhooks fail
+		}
 	}
 }
