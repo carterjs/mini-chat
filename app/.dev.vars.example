@@ -1,0 +1,15 @@
+# Copy to .dev.vars for local development
+# These are secrets - never commit .dev.vars
+
+# JWT secret for session tokens
+JWT_SECRET=your-secret-key-here
+
+# SMS provider (Twilio example)
+TWILIO_ACCOUNT_SID=your-account-sid
+TWILIO_AUTH_TOKEN=your-auth-token
+TWILIO_PHONE_NUMBER=+1234567890
+
+# WebAuthn
+WEBAUTHN_RP_ID=localhost
+WEBAUTHN_RP_NAME=Mini Chat
+WEBAUTHN_ORIGIN=http://localhost:5173

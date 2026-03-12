@@ -1,0 +1,24 @@
+name = "mini-chat-v2"
+compatibility_date = "2024-01-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = ".svelte-kit/cloudflare"
+
+# D1 Database
+[[d1_databases]]
+binding = "DB"
+database_name = "mini-chat"
+database_id = "placeholder" # Will be created with: wrangler d1 create mini-chat
+
+# Durable Objects
+[[durable_objects.bindings]]
+name = "CHATROOM"
+class_name = "ChatRoom"
+script_name = "mini-chat-v2"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["ChatRoom"]
+
+# Environment variables
+[vars]
+# Add any public env vars here
